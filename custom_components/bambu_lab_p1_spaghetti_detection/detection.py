@@ -75,6 +75,9 @@ class DetectionEngine:
         self._runtime = runtime
         self._lock = asyncio.Lock()
         self._unsubscribers: list[Any] = []
+        # The timer of the rounds. It only exists while a print is running, so nothing wakes up
+        # while the printer is idle.
+        self._timer: Any = None
         self._last_error: str | None = None
 
     @property
@@ -103,17 +106,43 @@ class DetectionEngine:
         self._unsubscribers.append(
             async_track_state_change_event(self.hass, [self._options[CONF_STAGE]], self._async_stage_changed)
         )
-        seconds = int(self._options.get(CONF_FREQUENCY) or DEFAULT_FREQUENCY)
         self._unsubscribers.append(
-            async_track_time_interval(self.hass, self._async_round, timedelta(seconds=seconds))
+            async_track_state_change_event(
+                self.hass, [self._options[CONF_PRINT_STATUS]], self._async_print_status_changed
+            )
         )
         self._set_status(STATUS_WAITING)
+        self._sync_timer()
 
     async def async_stop(self) -> None:
         """Stop the detection."""
+        self._stop_timer()
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()
+
+    # -- the timer, which runs while a print is running ------------------------------------------
+
+    @callback
+    def _async_print_status_changed(self, event: Event) -> None:
+        self._sync_timer()
+
+    @callback
+    def _sync_timer(self) -> None:
+        """Run the timer while a print is running, and not otherwise."""
+        status = self.hass.states.get(self._options[CONF_PRINT_STATUS])
+        running = status is not None and status.state == PRINT_RUNNING
+        if running and self._timer is None:
+            seconds = int(self._options.get(CONF_FREQUENCY) or DEFAULT_FREQUENCY)
+            self._timer = async_track_time_interval(self.hass, self._async_round, timedelta(seconds=seconds))
+        elif not running and self._timer is not None:
+            self._stop_timer()
+            self._set_status(STATUS_WAITING)
+
+    def _stop_timer(self) -> None:
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
 
     # -- a new print ------------------------------------------------------------------------------
 
@@ -144,6 +173,8 @@ class DetectionEngine:
         async with self._lock:
             status = self.hass.states.get(self._options[CONF_PRINT_STATUS])
             if status is None or status.state != PRINT_RUNNING:
+                # The timer is stopped when the status changes, this only covers a round that was
+                # already on its way.
                 self._set_status(STATUS_WAITING)
                 return
 

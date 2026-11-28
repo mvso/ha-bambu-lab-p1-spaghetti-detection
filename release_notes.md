@@ -6,6 +6,8 @@
 - A new sensor shows the status of the detection and the reason for an error.
 - A failure is reported as the event `bambu_lab_p1_spaghetti_detection_failure_detected`. Notifications and the pause
   and stop of the printer are not part of the built-in detection yet, so keep using the blueprint for those.
+- The detection only runs while a print is running. Its timer is started and stopped by the print status, so nothing
+  wakes up while the printer is idle.
 - The values of the detection are remembered over a restart of Home Assistant.
 - The `predict` action uses the same client, and Home Assistant's shared connection.
 

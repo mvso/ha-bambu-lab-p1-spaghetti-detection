@@ -328,3 +328,57 @@ async def test_the_predict_service_still_works(hass: HomeAssistant, aioclient_mo
     aioclient_mock.get(ML, status=401)
     with pytest.raises(HomeAssistantError, match="rejected the auth token"):
         await hass.services.async_call(DOMAIN, "predict", data, blocking=True, return_response=True)
+
+
+async def test_nothing_runs_while_the_printer_is_idle(hass: HomeAssistant, aioclient_mock, freezer) -> None:
+    """The timer only exists while a print is running, so nothing wakes up otherwise."""
+    aioclient_mock.get(ML, json=_detections(0.2))
+    entry = await _setup(hass)
+    engine = get_runtime(hass, entry.entry_id).engine
+    assert engine._timer is not None  # a print is running
+
+    # The print ends, the timer is gone and no round runs.
+    hass.states.async_set("sensor.p_status", "finish")
+    await hass.async_block_till_done()
+    assert engine._timer is None
+    assert _status(hass) == "waiting"
+    aioclient_mock.mock_calls.clear()
+    for _ in range(5):
+        await _tick(hass, freezer)
+    assert not aioclient_mock.mock_calls
+
+    # Pausing is not running either.
+    hass.states.async_set("sensor.p_status", "pause")
+    await hass.async_block_till_done()
+    assert engine._timer is None
+
+    # The next print starts it again, and the first round comes after one interval.
+    hass.states.async_set("sensor.p_status", "running")
+    await hass.async_block_till_done()
+    assert engine._timer is not None
+    assert not aioclient_mock.mock_calls
+    await _tick(hass, freezer)
+    assert _number(hass, "current_frame_number") == 1
+
+    # Other changes of the status sensor do not start a second timer.
+    timer = engine._timer
+    hass.states.async_set("sensor.p_status", "running", {"other": "attribute"})
+    await hass.async_block_till_done()
+    assert engine._timer is timer
+
+
+async def test_no_timer_when_it_is_idle_from_the_start(hass: HomeAssistant, aioclient_mock, freezer) -> None:
+    hass.states.async_set("sensor.p_status", "idle")
+    entry = MockConfigEntry(domain=DOMAIN, title="Spaghetti", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert get_runtime(hass, entry.entry_id).engine._timer is None
+
+    # Unloading removes the timer too.
+    hass.states.async_set("sensor.p_status", "running")
+    await hass.async_block_till_done()
+    engine = get_runtime(hass, entry.entry_id).engine
+    assert engine._timer is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert engine._timer is None

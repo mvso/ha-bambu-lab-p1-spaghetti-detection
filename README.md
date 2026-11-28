@@ -223,7 +223,7 @@ you set it up, and it is meant to replace the blueprint, not to run next to it.
 | **Print status sensor** | The *Print status* sensor of the printer. The detection runs while it is `running`. |
 | **Current stage sensor** | The *Current stage* sensor of the printer. A new print starts when it becomes `printing`. |
 | **Chamber light** | Optional. Turned on before each picture if it is off, when automatic light is on. |
-| **Detection frequency** | Every 1, 5, 10, 30 or 60 seconds. Use a longer time with two cameras. |
+| **Detection frequency** | Every 1, 5, 10, 30 or 60 seconds, while a print is running. Nothing runs while the printer is idle. Use a longer time with two cameras. |
 
 The calculation is the same as the blueprint's, and the values are kept in the same number entities. They are now
 remembered over a restart of Home Assistant. The sensor **Spaghetti Detection - Status** says what the detection is
