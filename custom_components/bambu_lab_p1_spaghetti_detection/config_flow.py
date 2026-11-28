@@ -10,20 +10,35 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    ACTION_PAUSE,
+    ACTION_STOP,
+    ACTION_WARN,
     CONF_AUTO_LIGHT,
     CONF_CAMERA,
     CONF_CAMERA_2,
     CONF_ENABLED,
+    CONF_FAILURE_ACTION,
     CONF_FREQUENCY,
     CONF_HA_HOST,
     CONF_LIGHT,
+    CONF_NOTIFICATION,
+    CONF_NOTIFY_SERVICE,
     CONF_OBICO_HOST,
     CONF_OBICO_TOKEN,
+    CONF_PAUSE_BUTTON,
+    CONF_POWER_SWITCH,
     CONF_PRINT_STATUS,
+    CONF_RESUME_BUTTON,
     CONF_STAGE,
+    CONF_STOP_BUTTON,
     DEFAULT_FREQUENCY,
+    DEFAULT_NOTIFY_SERVICE,
     DOMAIN,
+    FAILURE_ACTIONS,
     FREQUENCIES,
+    NOTIFICATION_NONE,
+    NOTIFICATION_STANDARD,
+    NOTIFICATIONS,
 )
 from .ml_client import MLAuthError, MLNoSecretError, MLServerError, async_predict
 
@@ -86,6 +101,23 @@ class SpaghettiOptionsFlow(OptionsFlow):
             value = user_input.get(key)
             if value and not _is_url(value):
                 errors[key] = "invalid_url"
+
+        # The notification needs a service that exists.
+        if user_input.get(CONF_NOTIFICATION, NOTIFICATION_STANDARD) != NOTIFICATION_NONE:
+            service = user_input.get(CONF_NOTIFY_SERVICE)
+            if not service:
+                errors[CONF_NOTIFY_SERVICE] = "required"
+            else:
+                domain, _, name = service.partition(".")
+                if not self.hass.services.has_service(domain, name):
+                    errors[CONF_NOTIFY_SERVICE] = "notify_service_not_found"
+
+        # Pausing or stopping needs the button for it.
+        action = user_input.get(CONF_FAILURE_ACTION, ACTION_WARN)
+        if action == ACTION_PAUSE and not user_input.get(CONF_PAUSE_BUTTON):
+            errors[CONF_PAUSE_BUTTON] = "button_needed"
+        if action == ACTION_STOP and not user_input.get(CONF_STOP_BUTTON):
+            errors[CONF_STOP_BUTTON] = "button_needed"
         if errors:
             return errors
 
@@ -100,13 +132,28 @@ class SpaghettiOptionsFlow(OptionsFlow):
             errors[CONF_OBICO_HOST] = "cannot_connect"
         return errors
 
-    @staticmethod
-    def _schema(values: dict[str, Any]) -> vol.Schema:
+    def _notify_services(self) -> list[str]:
+        """The notification services that exist, with the usual one first."""
+        names = self.hass.services.async_services_for_domain("notify")
+        found = {f"notify.{name}" for name in names}
+        return [DEFAULT_NOTIFY_SERVICE] + sorted(found - {DEFAULT_NOTIFY_SERVICE})
+
+    def _schema(self, values: dict[str, Any]) -> vol.Schema:
         def suggested(key: str) -> dict[str, Any]:
             return {"suggested_value": values.get(key)}
 
-        def entity(domain: str) -> selector.EntitySelector:
-            return selector.EntitySelector(selector.EntitySelectorConfig(domain=domain))
+        def entity(domain: str, integration: str | None = None) -> selector.EntitySelector:
+            config = {"domain": domain}
+            if integration:
+                config["integration"] = integration
+            return selector.EntitySelector(selector.EntitySelectorConfig(**config))
+
+        def choice(options: tuple[str, ...], key: str) -> selector.SelectSelector:
+            return selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(options), mode=selector.SelectSelectorMode.DROPDOWN, translation_key=key
+                )
+            )
 
         return vol.Schema(
             {
@@ -126,12 +173,26 @@ class SpaghettiOptionsFlow(OptionsFlow):
                 ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_FREQUENCY, default=str(values.get(CONF_FREQUENCY) or DEFAULT_FREQUENCY)
+                ): choice(FREQUENCIES, "frequency"),
+                vol.Required(
+                    CONF_NOTIFICATION, default=values.get(CONF_NOTIFICATION, NOTIFICATION_STANDARD)
+                ): choice(NOTIFICATIONS, "notification_settings"),
+                vol.Optional(
+                    CONF_NOTIFY_SERVICE,
+                    description={"suggested_value": values.get(CONF_NOTIFY_SERVICE, DEFAULT_NOTIFY_SERVICE)},
                 ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=list(FREQUENCIES),
+                        options=self._notify_services(),
+                        custom_value=True,
                         mode=selector.SelectSelectorMode.DROPDOWN,
-                        translation_key="frequency",
                     )
                 ),
+                vol.Required(
+                    CONF_FAILURE_ACTION, default=values.get(CONF_FAILURE_ACTION, ACTION_WARN)
+                ): choice(FAILURE_ACTIONS, "failure_action"),
+                vol.Optional(CONF_PAUSE_BUTTON, description=suggested(CONF_PAUSE_BUTTON)): entity("button", "bambu_lab"),
+                vol.Optional(CONF_RESUME_BUTTON, description=suggested(CONF_RESUME_BUTTON)): entity("button", "bambu_lab"),
+                vol.Optional(CONF_STOP_BUTTON, description=suggested(CONF_STOP_BUTTON)): entity("button", "bambu_lab"),
+                vol.Optional(CONF_POWER_SWITCH, description=suggested(CONF_POWER_SWITCH)): entity("switch"),
             }
         )
