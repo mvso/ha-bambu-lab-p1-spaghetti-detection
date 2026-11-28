@@ -55,7 +55,7 @@ from .const import (
     STATUS_WAITING,
     STATUS_WARMING_UP,
 )
-from .dashboard import blueprint_automation_is_on
+from .legacy import blueprint_automation_is_on
 from .ml_client import MLServerError, async_predict
 from .runtime import Runtime
 
@@ -394,7 +394,7 @@ class DetectionEngine:
         self._shown = (status, attributes)
         if self._runtime.status is not None:
             warning = (
-                "The automation made from the blueprint is turned on too. Turn it off, or both "
+                "An automation made from the old blueprint is turned on too. Turn it off, or both "
                 "update the same values."
                 if blueprint_automation_is_on(self.hass)
                 else None

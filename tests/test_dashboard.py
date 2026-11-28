@@ -1,9 +1,5 @@
 """Tests for the generated printer dashboard."""
-from pathlib import Path
-from types import SimpleNamespace
-
 import pytest
-from homeassistant.components.automation import DATA_COMPONENT as AUTOMATION_DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er, template
 from homeassistant.setup import async_setup_component
@@ -183,48 +179,20 @@ async def test_dashboard_is_registered_and_served(hass: HomeAssistant, hass_ws_c
     assert DASHBOARD_URL_PATH not in (await client.receive_json())["result"]
 
 
-def _automations(hass: HomeAssistant, *inputs: dict) -> None:
-    """Make Home Assistant report automations made from the blueprint with these inputs."""
-    hass.data[AUTOMATION_DATA_COMPONENT] = SimpleNamespace(
-        entities=[
-            SimpleNamespace(raw_config={"use_blueprint": {"path": "x.yaml", "input": dict(i)}}) for i in inputs
-        ]
-    )
+def _settings(hass: HomeAssistant, *options: dict) -> None:
+    """Set up the integration with these settings, one entry for each."""
+    for entry_options in options:
+        MockConfigEntry(domain=DOMAIN, title="Spaghetti", data={}, options=entry_options).add_to_hass(hass)
 
 
-BLUEPRINT_INPUTS = {"obico_host": "http://ml:3333", "printer_camera": "camera.min_printer_kamera"}
+PRINTER_CAMERA = {"camera": "camera.min_printer_kamera"}
 
 
-async def test_inputs_are_found_where_newer_home_assistant_keeps_them(hass: HomeAssistant) -> None:
-    """Newer versions replace raw_config by the generated automation and keep the inputs apart."""
+async def test_plug_and_second_camera_come_from_the_settings(hass: HomeAssistant) -> None:
     _add_printer(hass)
     hass.states.async_set("switch.printer_plug", "on")
     hass.states.async_set("camera.workshop", "idle")
-    saved = {
-        "use_blueprint": {
-            "path": "x.yaml",
-            "input": {**BLUEPRINT_INPUTS, "printer_power_switch": "switch.printer_plug", "printer_camera_2": "camera.workshop"},
-        }
-    }
-    generated = {"alias": "Bambu Lab - Spaghetti Detection", "trigger": [], "action": []}
-    hass.data[AUTOMATION_DATA_COMPONENT] = SimpleNamespace(
-        entities=[
-            SimpleNamespace(raw_config=generated, _blueprint_inputs=saved),  # a loaded automation
-            SimpleNamespace(raw_config=generated, _raw_blueprint_inputs=saved),  # one that failed to load
-        ]
-    )
-    cards = _cards(build_dashboard_config(hass)["views"][0])
-    assert cards[0]["cards"][0]["entities"] == [{"entity": "switch.printer_plug"}]
-    assert cards[1]["camera_image"] == "camera.workshop"
-
-
-async def test_plug_and_second_camera_come_from_the_blueprint(hass: HomeAssistant) -> None:
-    _add_printer(hass)
-    hass.states.async_set("switch.printer_plug", "on")
-    hass.states.async_set("camera.workshop", "idle")
-    _automations(
-        hass, {**BLUEPRINT_INPUTS, "printer_power_switch": "switch.printer_plug", "printer_camera_2": "camera.workshop"}
-    )
+    _settings(hass, {**PRINTER_CAMERA, "printer_power_switch": "switch.printer_plug", "camera_2": "camera.workshop"})
     view = build_dashboard_config(hass)["views"][0]
 
     assert view["type"] == "sections"
@@ -246,7 +214,7 @@ async def test_plug_and_second_camera_come_from_the_blueprint(hass: HomeAssistan
 async def test_second_camera_is_shown_even_when_it_is_unavailable(hass: HomeAssistant) -> None:
     _add_printer(hass)
     hass.states.async_set("camera.workshop", "unavailable")
-    _automations(hass, {**BLUEPRINT_INPUTS, "printer_camera_2": "camera.workshop"})
+    _settings(hass, {**PRINTER_CAMERA, "camera_2": "camera.workshop"})
     cards = _cards(build_dashboard_config(hass)["views"][0])
     overview = next(card for card in cards if card["type"] == "picture-elements")
     assert overview["camera_image"] == "camera.workshop"
@@ -257,55 +225,55 @@ async def test_second_camera_is_shown_even_when_it_is_unavailable(hass: HomeAssi
 
 
 @pytest.mark.parametrize(
-    "inputs",
+    "options",
     [
-        None,  # no automation at all
-        {**BLUEPRINT_INPUTS},  # optional inputs not set
-        {**BLUEPRINT_INPUTS, "printer_power_switch": [], "printer_camera_2": []},  # stored as empty lists
-        {**BLUEPRINT_INPUTS, "printer_power_switch": "switch.missing", "printer_camera_2": "camera.missing"},
+        None,  # the integration has no settings at all
+        {**PRINTER_CAMERA},  # optional settings not set
+        {**PRINTER_CAMERA, "printer_power_switch": "switch.missing", "camera_2": "camera.missing"},
     ],
 )
-async def test_nothing_extra_without_blueprint_inputs(hass: HomeAssistant, inputs) -> None:
+async def test_nothing_extra_without_settings(hass: HomeAssistant, options) -> None:
     _add_printer(hass)
-    if inputs is not None:
-        _automations(hass, inputs)
+    if options is not None:
+        _settings(hass, options)
     cards = _cards(build_dashboard_config(hass)["views"][0])
     assert "switch." not in str(cards)
     assert cards[0]["type"] == "picture-elements"
     assert cards[0]["camera_image"] == "camera.min_printer_kamera"
 
 
-async def test_automation_is_matched_to_the_printer_by_its_camera(hass: HomeAssistant) -> None:
+async def test_settings_are_matched_to_the_printer_by_its_camera(hass: HomeAssistant) -> None:
     _add_printer(hass)
     hass.states.async_set("switch.plug_one", "on")
     hass.states.async_set("switch.plug_two", "on")
-    _automations(
+    _settings(
         hass,
-        {**BLUEPRINT_INPUTS, "printer_camera": "camera.other_printer", "printer_power_switch": "switch.plug_two"},
-        {**BLUEPRINT_INPUTS, "printer_power_switch": "switch.plug_one"},
+        {"camera": "camera.other_printer", "printer_power_switch": "switch.plug_two"},
+        {**PRINTER_CAMERA, "printer_power_switch": "switch.plug_one"},
     )
     cards = _cards(build_dashboard_config(hass)["views"][0])
     assert cards[0]["cards"][0]["entities"] == [{"entity": "switch.plug_one"}]
 
 
-async def test_other_automations_and_odd_data_are_ignored(hass: HomeAssistant) -> None:
+async def test_a_single_entry_is_used_for_the_printer(hass: HomeAssistant) -> None:
+    """With one entry it is used even if its camera is not the one the dashboard found."""
     _add_printer(hass)
     hass.states.async_set("switch.printer_plug", "on")
-    hass.data[AUTOMATION_DATA_COMPONENT] = SimpleNamespace(
-        entities=[
-            SimpleNamespace(raw_config=None),
-            SimpleNamespace(raw_config={}),
-            SimpleNamespace(),  # no raw_config at all
-            SimpleNamespace(raw_config={"use_blueprint": "text"}),
-            SimpleNamespace(raw_config={"use_blueprint": {"input": "text"}}),
-            # Another blueprint that happens to have a plug input.
-            SimpleNamespace(
-                raw_config={"use_blueprint": {"path": "y.yaml", "input": {"printer_power_switch": "switch.printer_plug"}}}
-            ),
-        ]
-    )
+    _settings(hass, {"camera": "camera.something_else", "printer_power_switch": "switch.printer_plug"})
     cards = _cards(build_dashboard_config(hass)["views"][0])
-    assert "switch.printer_plug" not in str(cards)
+    assert cards[0]["cards"][0]["entities"] == [{"entity": "switch.printer_plug"}]
+
+
+async def test_with_several_entries_and_no_match_none_is_used(hass: HomeAssistant) -> None:
+    _add_printer(hass)
+    hass.states.async_set("switch.plug_one", "on")
+    hass.states.async_set("switch.plug_two", "on")
+    _settings(
+        hass,
+        {"camera": "camera.a", "printer_power_switch": "switch.plug_one"},
+        {"camera": "camera.b", "printer_power_switch": "switch.plug_two"},
+    )
+    assert "switch." not in str(_cards(build_dashboard_config(hass)["views"][0]))
 
 
 async def test_overview_overlay_only_has_existing_entities(hass: HomeAssistant) -> None:
@@ -330,43 +298,6 @@ async def test_overview_overlay_only_has_existing_entities(hass: HomeAssistant) 
     assert set(icons) == {"binary_sensor.min_printer_hms", "light.min_printer_lys"}
     assert icons["light.min_printer_lys"]["tap_action"] == {"action": "toggle"}
     assert icons["light.min_printer_lys"]["style"]["bottom"] == "2%"
-
-
-async def test_inputs_are_read_from_a_real_automation(hass: HomeAssistant) -> None:
-    """Use Home Assistant's own automation and blueprint loading instead of stand-ins."""
-    _add_printer(hass)
-    hass.states.async_set("switch.printer_plug", "on")
-    hass.states.async_set("camera.workshop", "idle")
-
-    target = Path(hass.config.path("blueprints/automation/test/spaghetti_detection.yaml"))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text((Path(__file__).parent.parent / "blueprints" / "spaghetti_detection.yaml").read_text())
-
-    assert await async_setup_component(
-        hass,
-        "automation",
-        {
-            "automation": {
-                "use_blueprint": {
-                    "path": "test/spaghetti_detection.yaml",
-                    "input": {
-                        "obico_host": "http://ml:3333",
-                        "printer_print_status_sensor": "sensor.min_printer_print_status_omdopt",
-                        "printer_current_stage_sensor": "sensor.min_printer_stage_omdopt",
-                        "printer_camera": "camera.min_printer_kamera",
-                        "printer_camera_2": "camera.workshop",
-                        "printer_power_switch": "switch.printer_plug",
-                        "printer_chamber_light": "light.min_printer_lys",
-                    },
-                }
-            }
-        },
-    )
-    await hass.async_block_till_done()
-
-    cards = _cards(build_dashboard_config(hass)["views"][0])
-    assert cards[0]["cards"][0]["entities"] == [{"entity": "switch.printer_plug"}]
-    assert cards[1]["camera_image"] == "camera.workshop"
 
 
 async def test_the_detection_status_is_the_first_row_of_the_detection_card(hass: HomeAssistant) -> None:

@@ -1,16 +1,14 @@
 """The scoring of the built-in detection, and that it matches the blueprint's."""
-import random
+import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
-from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.bambu_lab_p1_spaghetti_detection import algorithm
 from custom_components.bambu_lab_p1_spaghetti_detection.algorithm import State, Verdict
 from custom_components.bambu_lab_p1_spaghetti_detection.const import NUMBER_KEYS
-
-from .test_blueprint import Env
 
 
 def test_score_is_the_sum_of_the_confidences() -> None:
@@ -55,29 +53,26 @@ def test_resets() -> None:
     assert state.thresh_warning == 0.5
 
 
-async def test_matches_the_blueprint_round_by_round(hass: HomeAssistant, freezer) -> None:
-    """Run the blueprint and the built-in detection on the same scores and compare every value."""
-    freezer.move_to("2026-11-26 12:00:05+00:00")
-    env = Env(hass)
-    rng = random.Random(7)
-    # A quiet print, then a rise that is reported, then more rises that are held back for a minute.
-    scores = [round(rng.uniform(0, 0.08), 4) for _ in range(45)] + [0.9] * 14 + [0.0] * 3
+def test_matches_the_values_the_blueprint_gave() -> None:
+    """The scoring gives the values the blueprint gave, round by round.
 
+    golden_rounds.json was made by running the blueprint, which this calculation replaced, on the
+    scores in it: a quiet print, a rise that is reported, more rises that are held back for a
+    minute, and a drop. It holds all 12 values after each round.
+    """
+    golden = json.loads((Path(__file__).parent / "golden_rounds.json").read_text())
     state = State()
     last_notify = None
-    reported = 0
-    for number, score in enumerate(scores, start=1):
-        env.scores = {env.printer_url: [score]}
-        await env.run_detection()
-
+    now = dt_util.utcnow()
+    reported = []
+    for number, (score, expected) in enumerate(zip(golden["scores"], golden["rounds"]), start=1):
         verdict = algorithm.update(state, score)
-        if verdict is Verdict.FAILURE and (last_notify is None or dt_util.utcnow() - last_notify >= timedelta(minutes=1)):
+        if verdict is Verdict.FAILURE and (last_notify is None or now - last_notify >= timedelta(minutes=1)):
             algorithm.reset_after_failure(state)
-            last_notify = dt_util.utcnow()
-            reported += 1
+            last_notify = now
+            reported.append(number)
 
         for key in NUMBER_KEYS:
-            assert env.number(key) == pytest.approx(getattr(state, key), rel=1e-9, abs=1e-9), (number, key)
+            assert getattr(state, key) == pytest.approx(expected[key], rel=1e-9, abs=1e-9), (number, key)
 
-    assert reported == 1
-    assert len(env.notifications) == 1
+    assert reported == golden["notified_in_rounds"] == [50]

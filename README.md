@@ -9,7 +9,7 @@ your prints.
 > [nberktumer/ha-bambu-lab-p1-spaghetti-detection](https://github.com/nberktumer/ha-bambu-lab-p1-spaghetti-detection).
 > The installation links below install from this fork.
 
-If you like this automation and would like to support its original author, you can [buy them a coffee](https://www.patreon.com/nberk/shop).
+If you like this integration and would like to support its original author, you can [buy them a coffee](https://www.patreon.com/nberk/shop).
 
 ## Features
 
@@ -53,7 +53,8 @@ Follow these steps to set up the Spaghetti Detection Integration:
     - Choose between installing it as a Home Assistant Addon or as a standalone Docker container.
 
 2. **Install `Bambu Lab P1 - Spaghetti Detection` Home Assistant Integration**
-3. **Install Home Assistant Spaghetti Detection Automation Blueprint**
+3. **Set up the detection** in the settings of the integration
+4. **Add the printer dashboard** (optional, it is added by the integration)
 
 For detailed installation instructions and troubleshooting tips, refer to
 the [Installation Guide](#link-to-installation-guide).
@@ -138,30 +139,63 @@ The standalone container is built from the same sources as the add-on.
 Manually copy the contents of the custom_components folder to your Home Assistant config/custom_components folder. After
 restarting Home Assistant, add and configure the integration through the native integration setup.
 
-## 3. Install Home Assistant Automation Blueprint
+## 3. Set Up the Detection
 
-1. Click the button below to import the Spaghetti Detection blueprint:
+The detection is done by the integration itself and is set up in its own settings. It is turned off until you turn it
+on.
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/mvso/ha-bambu-lab-p1-spaghetti-detection/blob/main/blueprints/spaghetti_detection.yaml)
+1. Go to **Settings → Devices & services → Bambu Lab P1 - Spaghetti Detection** and click **Configure**. If the
+   integration is not there yet, add it first with **Add integration**.
+2. Fill in the settings below and turn on **Run the detection**.
+3. Save. The address and secret of the ML server are tested, so a wrong IP address or secret is pointed out right away.
 
-2. Go to the imported blueprint and create the automation:
-
-![Configure the automation](docs/images/blueprint_installation.png)
-
-### Blueprint Parameters
-
-
-| Parameter | Description |
+| Setting | Description |
 | ---- | ----- |
-| **Home Assistant Host** | The address of your Home Assistant instance. Required for sending the printer camera image to the Obico ML server. Ensure to include your Home Assistant port. This address is also used for notification images. If you wish to view failure images on notifications outside your local network, provide a publicly accessible link here.
-| **Obico ML API Host** | The URL of the Obico ML Server. The default port number is `3333`. If you installed the ML server via the Home Assistant Addon, the IP address should match your Home Assistant address.
-| **Obico ML API Auth Token** | The authentication token for the Obico ML Server. Use the secret you configured in the addon settings or with `ML_API_TOKEN` for the docker container. There is no default value.
-| **Printer Pause / Resume / Stop Button Entity** | Optional. Newer printer firmware without Developer LAN Mode does not let the Bambu Lab integration control the printer, and these buttons are then missing. Leave the fields empty to only get notified on a failure.
-| **Printer Power Switch** | Optional. The smart plug or switch that powers the printer. It is shown with its history on the printer dashboard, and the automation does not use it.
-| **Second Camera Entity** | Optional. A second camera, for example one that sees the print from the side or from above. Both cameras are analysed every round and the highest detection score is used, so a failure that either of them sees is caught, and the notification shows the picture of the camera with the highest score. If one of the cameras fails, the other one is still used. Two cameras means twice as many images for the ML server, so consider a longer **Detection Frequency**. It is also the picture behind the overview on the dashboard. Leave it empty to only use the printer camera.
-| **Notification Settings**   | - **Critical Notification:** Generates an audible alert even when your device is in silent mode.<br/>- **Standard Notification:** Sends a traditional notification respecting your device's audio settings.<br/>- **None:** No notifications are sent in case of a failure.
-| **Notification Service**  | The notification service of your choice for selecting a single device or a group of devices, instead of alerting all mobile devices registered in home assistant. The default is `notify.notify`, which notifies all devices.
+| **Obico ML server address** | For example `http://192.168.1.50:3333`. |
+| **Obico ML server secret** | The secret from the add-on or `ML_API_TOKEN`. The old default value is not accepted. |
+| **Home Assistant address** | Optional. The address the ML server uses to fetch the picture. Empty means the internal address of Home Assistant. |
+| **Camera** / **Second camera** | The camera of the printer, or any camera that sees the print. The second one is optional. Both are analysed and the highest score counts. If one fails, the other is still used. |
+| **Print status sensor** | The *Print status* sensor of the printer. The detection runs while it is `running`. |
+| **Current stage sensor** | The *Current stage* sensor of the printer. A new print starts when it becomes `printing`. |
+| **Chamber light** | Optional. Turned on before each picture if it is off, when automatic light is on. |
+| **Detection frequency** | Every 1, 5, 10, 30 or 60 seconds, while a print is running. Nothing runs while the printer is idle. Use a longer time with two cameras. |
+| **Notification** | *Standard*, *Critical* (the phone sounds an alarm even when it is silent) or *None*. |
+| **Notification service** | For example `notify.mobile_app_<your_phone>`. `notify.notify` reaches all mobile devices. The ones that exist are offered. |
+| **On failure** | *Warn only* sends the notification. *Pause the print* and *Stop the print* also press the matching button. |
+| **Pause / Resume / Stop button** | The buttons of the printer from the Bambu Lab integration. Pause and stop are needed for the failure actions. Resume and stop also give the notification its *Resume Printing* and *Stop Printing* buttons. |
+| **Printer power switch** | Optional. The smart plug that powers the printer. It is shown with its history on the dashboard. |
 
+**Newer printer firmware without Developer LAN Mode** does not let the Bambu Lab integration control the printer, and
+the buttons are then missing. Leave them empty and keep **On failure** at *Warn only*. You still get the notification.
+
+### How it works
+
+While a print is running, a picture of each camera is sent to the ML server every few seconds. The scores are added to a
+short and a long running average, and a failure is reported when the score has risen clearly above what the print has
+looked like so far. A steady score, for example spaghetti that was there from the start, is not a rise. No verdict is
+given before 30 pictures have been analysed in a print, which takes 2.5 minutes at 5 seconds. A failure is not reported
+again within a minute.
+
+The sensor **Spaghetti Detection - Status** says what the detection is doing: off, waiting for a print, collecting
+pictures, monitoring or error. An error has its reason in the attribute `error`, a warning about an old blueprint
+automation in `warning`, and what was done about the last failure in `last_failure`. The status is also on the
+dashboard. The values of the calculation are number entities, and they are remembered over a restart of Home Assistant.
+
+The notification picture is given as an address within Home Assistant, so the mobile app shows it both at home and away.
+A failure is also sent as the event `bambu_lab_p1_spaghetti_detection_failure_detected` with the data `confidence` (0 to
+1) and `camera`, which an automation of your own can use.
+
+### Moving from the blueprint
+
+The blueprint is no longer part of the integration. To move over:
+
+1. Turn off, or delete, the automation made from the blueprint. The detection warns in its status if it is still on,
+   as both would update the same values.
+2. Fill in the settings above with the values you used in the blueprint. The old default secret `obico_api_secret` is
+   not accepted by the server.
+
+The blueprint's *Failure action* is **On failure**, *Mobile devices notification service* is **Notification service**,
+and *Automatically turn on printer lights* is **Turn on the chamber light automatically**.
 
 ## 4. Printer Dashboard
 
@@ -175,16 +209,15 @@ actually has.
 - **Filament**: every AMS with the colour, filament, type and remaining amount of each slot, the external spool and the
   AMS climate. This view is left out when the printer has neither.
 
-Two of the cards come from optional inputs in the blueprint, so there is nothing to edit in the code. The dashboard
-reads them from your automation: **Printer Power Switch** adds a card with the history of the smart plug, placed
-furthest to the left, and **Second Camera Entity** is used as the picture behind the overview, with the printer's own
-camera when none is set. The camera below it is always the printer's own. Leave them empty and the cards are left out. A change in the automation
-shows up the next time the dashboard is opened.
+Two of the cards come from optional settings of the integration (see above): **Printer power switch** adds a card with
+the history of the smart plug, placed furthest to the left, and **Second camera** is used as the picture behind the
+overview, with the printer's own camera when none is set. The camera below it is always the printer's own. Leave them
+empty and the cards are left out.
 
 The dashboard is rebuilt each time it is opened, so a new AMS or a second printer shows up after reloading the page. It
 is read-only and uses English or Norwegian labels depending on the language of Home Assistant.
 
-The values in the spaghetti detection card are maintained by the automation, so do not change them by hand.
+The values in the spaghetti detection card are maintained by the detection, so do not change them by hand.
 
 ### Making your own editable copy
 
@@ -202,52 +235,6 @@ If you want to change the dashboard, or it does not appear in the sidebar:
 Home Assistant has no official way for an integration to add a dashboard, so the automatic one relies on internals that
 can change between Home Assistant releases. If that happens the integration keeps working and logs a warning, and the
 action above still gives you the dashboard.
-
-## 5. Built-in detection (instead of the blueprint)
-
-The integration can do the detection itself, so the blueprint and its automation are not needed. It is turned off until
-you set it up, and it is meant to replace the blueprint, not to run next to it.
-
-1. Go to **Settings → Devices & services → Bambu Lab P1 - Spaghetti Detection** and click **Configure**.
-2. Fill in the address and secret of the ML server, the camera and the two sensors of the printer, and turn on **Run the
-   detection**. The address and secret are tested when you save, so a wrong IP address or secret is pointed out right
-   away.
-3. Turn off, or delete, the automation made from the blueprint.
-
-| Setting | Description |
-| ---- | ----- |
-| **Obico ML server address** | For example `http://192.168.1.50:3333`. |
-| **Obico ML server secret** | The secret from the add-on or `ML_API_TOKEN`. The old default value is not accepted. |
-| **Home Assistant address** | Optional. The address the ML server uses to fetch the picture. Empty means the internal address of Home Assistant. |
-| **Camera** / **Second camera** | The second one is optional. Both are analysed and the highest score counts. If one fails, the other is still used. |
-| **Print status sensor** | The *Print status* sensor of the printer. The detection runs while it is `running`. |
-| **Current stage sensor** | The *Current stage* sensor of the printer. A new print starts when it becomes `printing`. |
-| **Chamber light** | Optional. Turned on before each picture if it is off, when automatic light is on. |
-| **Detection frequency** | Every 1, 5, 10, 30 or 60 seconds, while a print is running. Nothing runs while the printer is idle. Use a longer time with two cameras. |
-
-The calculation is the same as the blueprint's, and the values are kept in the same number entities. They are now
-remembered over a restart of Home Assistant. The sensor **Spaghetti Detection - Status** says what the detection is
-doing: off, waiting for a print, collecting pictures (the first 30 of a print), monitoring or error. An error has its
-reason in the attribute `error`, and it is also shown on the dashboard.
-
-**Notifications and controlling the printer are not part of the built-in detection yet.** A failure is reported as the
-event `bambu_lab_p1_spaghetti_detection_failure_detected` with the data `confidence` (0 to 1) and `camera`. Until the
-rest is added you can use it in an automation of your own, for example:
-
-```yaml
-alias: Spaghetti detected
-triggers:
-  - trigger: event
-    event_type: bambu_lab_p1_spaghetti_detection_failure_detected
-actions:
-  - action: notify.mobile_app_<your_phone>
-    data:
-      title: Bambu Lab - Spaghetti Detected
-      message: "Confidence: {{ (trigger.event.data.confidence * 100) | int }}%"
-```
-
-If you need notifications with a picture and buttons, or the pause and stop of the printer, keep using the blueprint
-for now.
 
 ## Credits
 
