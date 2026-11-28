@@ -1,3 +1,21 @@
+### V2.0.0
+
+> ### Breaking Change
+> The blueprint is removed. The detection is done by the integration and set up under **Configure** on it. Turn off
+> or delete the automation made from the blueprint, and fill in the settings. See *Moving from the blueprint* in the
+> README. The old default secret `obico_api_secret` is still not accepted by the ML server.
+
+- Notifications (standard or critical, with the picture and the Resume and Stop buttons) and pausing or stopping the
+  printer on a failure are now part of the built-in detection, with the buttons of the notification working from the
+  phone.
+- The notification service is checked when the settings are saved, and pausing or stopping needs its button. *Warn
+  only* is the default, so nothing is done to the printer unless it is chosen.
+- The printer power switch and the second camera of the dashboard are settings of the integration.
+- The entity ID of the last notify time entity now has the datetime domain it always should have had. Home Assistant
+  2027.5 would stop accepting the old one. The entity is the same one as before.
+- The status sensor shows what was done about the last failure, and a warning if an automation made from the old
+  blueprint is still on.
+
 ### V1.5.0
 
 - The integration can do the detection itself, without the blueprint. It is set up under **Configure** on the

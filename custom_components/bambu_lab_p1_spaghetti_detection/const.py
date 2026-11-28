@@ -14,6 +14,34 @@ CONF_STAGE = "stage_sensor"
 CONF_LIGHT = "chamber_light"
 CONF_AUTO_LIGHT = "auto_turn_on_light"
 CONF_FREQUENCY = "detection_frequency"
+CONF_NOTIFY_SERVICE = "notification_service"
+CONF_NOTIFICATION = "notification_settings"
+CONF_FAILURE_ACTION = "failure_action"
+CONF_PAUSE_BUTTON = "printer_pause_button"
+CONF_RESUME_BUTTON = "printer_resume_button"
+CONF_STOP_BUTTON = "printer_stop_button"
+CONF_POWER_SWITCH = "printer_power_switch"
+
+# What kind of notification to send after a failure.
+NOTIFICATION_CRITICAL = "critical"
+NOTIFICATION_STANDARD = "standard"
+NOTIFICATION_NONE = "none"
+NOTIFICATIONS = (NOTIFICATION_STANDARD, NOTIFICATION_CRITICAL, NOTIFICATION_NONE)
+DEFAULT_NOTIFY_SERVICE = "notify.notify"
+
+# What to do with the printer after a failure. Warn only sends the notification.
+ACTION_WARN = "warn"
+ACTION_PAUSE = "pause"
+ACTION_STOP = "stop"
+FAILURE_ACTIONS = (ACTION_WARN, ACTION_PAUSE, ACTION_STOP)
+
+# The buttons of the notification, and the event the mobile app fires when one is pressed.
+EVENT_NOTIFICATION_ACTION = "mobile_app_notification_action"
+NOTIFICATION_BUTTONS = {
+    "BAMBU_LAB_PAUSE_PRINTING": CONF_PAUSE_BUTTON,
+    "BAMBU_LAB_RESUME_PRINTING": CONF_RESUME_BUTTON,
+    "BAMBU_LAB_STOP_PRINTING": CONF_STOP_BUTTON,
+}
 
 # Seconds between two detection rounds. 60 is not possible for the same reason as in the blueprint.
 FREQUENCIES = ("1", "5", "10", "30", "59")

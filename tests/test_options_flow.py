@@ -17,6 +17,7 @@ VALID = {
     "stage_sensor": "sensor.p_stage",
     "auto_turn_on_light": True,
     "detection_frequency": "10",
+    "notification_settings": "none",
 }
 
 
@@ -41,7 +42,13 @@ async def test_form_is_shown_with_nothing_filled_in(hass: HomeAssistant) -> None
     assert set(schema) == {
         "enabled", "obico_host", "obico_auth_token", "home_assistant_host", "camera", "camera_2",
         "print_status_sensor", "stage_sensor", "chamber_light", "auto_turn_on_light", "detection_frequency",
+        "notification_settings", "notification_service", "failure_action", "printer_pause_button",
+        "printer_resume_button", "printer_stop_button", "printer_power_switch",
     }
+    # It only warns by default, and the usual notification service is suggested.
+    assert schema["failure_action"].default() == "warn"
+    assert schema["notification_settings"].default() == "standard"
+    assert schema["notification_service"].description == {"suggested_value": "notify.notify"}
 
 
 async def test_it_can_be_saved_turned_off_without_checks(hass: HomeAssistant, aioclient_mock) -> None:
@@ -85,6 +92,8 @@ async def test_what_is_missing_is_pointed_out(hass: HomeAssistant, aioclient_moc
         "camera": "required",
         "print_status_sensor": "required",
         "stage_sensor": "required",
+        # A notification is on by default and needs a service.
+        "notification_service": "required",
     }
     assert not aioclient_mock.mock_calls
 
@@ -126,3 +135,65 @@ async def test_the_form_keeps_what_was_typed_after_an_error(hass: HomeAssistant,
     schema = {str(key): key for key in result["data_schema"].schema}
     assert schema["obico_host"].description == {"suggested_value": "http://ml:3333"}
     assert schema["detection_frequency"].default() == "10"
+
+
+async def test_the_notification_service_must_exist(hass: HomeAssistant, aioclient_mock) -> None:
+    async def notify(call) -> None:
+        return None
+
+    hass.services.async_register("notify", "mobile_app_phone", notify)
+    aioclient_mock.get(ML, json={"detections": []})
+    entry, result = await _open(hass)
+
+    standard = {**VALID, "notification_settings": "standard"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**standard, "notification_service": "notify.nope"}
+    )
+    assert result["errors"] == {"notification_service": "notify_service_not_found"}
+    assert not aioclient_mock.mock_calls
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**standard, "notification_service": "notify.mobile_app_phone"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["notification_service"] == "notify.mobile_app_phone"
+
+
+async def test_the_notification_services_that_exist_are_offered(hass: HomeAssistant) -> None:
+    async def notify(call) -> None:
+        return None
+
+    hass.services.async_register("notify", "mobile_app_phone", notify)
+    _, result = await _open(hass)
+    selector = next(
+        value for key, value in result["data_schema"].schema.items() if str(key) == "notification_service"
+    )
+    assert selector.config["options"][0] == "notify.notify"
+    assert "notify.mobile_app_phone" in selector.config["options"]
+    assert selector.config["custom_value"] is True
+
+
+@pytest.mark.parametrize(
+    ("action", "buttons", "errors"),
+    [
+        ("warn", {}, {}),
+        ("pause", {}, {"printer_pause_button": "button_needed"}),
+        ("stop", {}, {"printer_stop_button": "button_needed"}),
+        ("stop", {"printer_pause_button": "button.pause"}, {"printer_stop_button": "button_needed"}),
+        ("pause", {"printer_pause_button": "button.pause"}, {}),
+        ("stop", {"printer_stop_button": "button.stop"}, {}),
+    ],
+)
+async def test_pausing_or_stopping_needs_its_button(
+    hass: HomeAssistant, aioclient_mock, action: str, buttons: dict, errors: dict
+) -> None:
+    aioclient_mock.get(ML, json={"detections": []})
+    _, result = await _open(hass)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**VALID, "failure_action": action, **buttons}
+    )
+    if errors:
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"] == errors
+    else:
+        assert result["type"] is FlowResultType.CREATE_ENTRY

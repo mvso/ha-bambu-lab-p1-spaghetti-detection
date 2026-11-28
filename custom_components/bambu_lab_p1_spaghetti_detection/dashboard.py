@@ -13,7 +13,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-DOMAIN = "bambu_lab_p1_spaghetti_detection"
+from .const import CONF_CAMERA, CONF_CAMERA_2, CONF_POWER_SWITCH, DOMAIN
+
 BAMBU_LAB_DOMAIN = "bambu_lab"
 
 DASHBOARD_URL_PATH = "bambu-lab-printer"
@@ -288,77 +289,21 @@ def _detection_cards(hass: HomeAssistant, labels: dict[str, str]) -> list[dict[s
     return [{"type": "vertical-stack", "cards": cards}]
 
 
-def _entity_blueprint_inputs(entity: Any) -> dict[str, Any] | None:
-    """Return the blueprint inputs of an automation entity, or None.
+def _integration_options(hass: HomeAssistant, camera: str | None) -> dict[str, Any]:
+    """Return the settings of the integration that belong to a printer.
 
-    Home Assistant keeps the config the user saved, with its use_blueprint section, in a
-    different place depending on the version: newer versions replace raw_config by the
-    automation the blueprint produced, and only keep the saved config separately. Both places
-    are tried.
+    The power switch and the second camera are set in the settings of the integration. With several
+    entries the one using the printer's camera is chosen.
     """
-    for name in ("_blueprint_inputs", "raw_config", "_raw_blueprint_inputs"):
-        config = getattr(entity, name, None)
-        use = config.get("use_blueprint") if isinstance(config, dict) else None
-        inputs = use.get("input") if isinstance(use, dict) else None
-        if isinstance(inputs, dict):
-            return inputs
-    return None
+    entries = hass.config_entries.async_entries(DOMAIN)
+    for entry in entries:
+        if camera and entry.options.get(CONF_CAMERA) == camera:
+            return dict(entry.options)
+    return dict(entries[0].options) if len(entries) == 1 else {}
 
 
-def _blueprint_inputs(hass: HomeAssistant, camera: str | None) -> dict[str, Any]:
-    """Return the inputs of the spaghetti detection automation that belongs to a printer.
-
-    The power plug and the second camera are set in the blueprint, so the dashboard reads
-    them from there. The automation is recognised by its inputs, not by where the blueprint
-    was imported to, and with several of them the one using the printer's camera is chosen.
-    Anything unexpected gives no inputs, and the dashboard is then built without them.
-    """
-    try:
-        from homeassistant.components.automation import DATA_COMPONENT
-
-        component = hass.data.get(DATA_COMPONENT)
-        found: list[dict[str, Any]] = []
-        for entity in list(component.entities) if component is not None else []:
-            inputs = _entity_blueprint_inputs(entity)
-            if inputs is not None and "obico_host" in inputs and "printer_camera" in inputs:
-                found.append(inputs)
-    except Exception:  # noqa: BLE001 - the dashboard must never break because of this
-        _LOGGER.debug("Could not read the automation inputs", exc_info=True)
-        return {}
-
-    if not found:
-        _LOGGER.debug("No automation made from the spaghetti detection blueprint was found")
-    for inputs in found:
-        if camera and inputs.get("printer_camera") == camera:
-            return inputs
-    return found[0] if len(found) == 1 else {}
-
-
-def blueprint_automation_is_on(hass: HomeAssistant) -> bool:
-    """Return whether an automation made from the blueprint is turned on.
-
-    The built-in detection uses the same values as the blueprint, so the two must not run together.
-    Anything unexpected gives False.
-    """
-    try:
-        from homeassistant.components.automation import DATA_COMPONENT
-
-        component = hass.data.get(DATA_COMPONENT)
-        for entity in list(component.entities) if component is not None else []:
-            inputs = _entity_blueprint_inputs(entity)
-            if inputs is None or "obico_host" not in inputs or "printer_camera" not in inputs:
-                continue
-            state = hass.states.get(entity.entity_id)
-            if state is not None and state.state == "on":
-                return True
-    except Exception:  # noqa: BLE001 - this is only a warning
-        _LOGGER.debug("Could not check the automations", exc_info=True)
-    return False
-
-
-def _input_entity(inputs: dict[str, Any], key: str) -> str | None:
-    """Return an optional entity input, which is an empty list when it is not set."""
-    value = inputs.get(key)
+def _option_entity(options: dict[str, Any], key: str) -> str | None:
+    value = options.get(key)
     return value if isinstance(value, str) and value else None
 
 
@@ -465,7 +410,7 @@ def _printer_view(
     """Build the printer view as sections, laid out from left to right.
 
     The leftmost cards are the power plug history and the overview picture. The plug and the
-    second camera for the overview are the optional inputs of the blueprint.
+    second camera for the overview are optional settings of the integration.
     """
     cards: list[dict[str, Any]] = []
 
@@ -541,10 +486,10 @@ def _printer_view(
 
     cards.extend(_detection_cards(hass, labels))
 
-    inputs = _blueprint_inputs(hass, camera)
+    options = _integration_options(hass, camera)
     leading: list[dict[str, Any]] = []
 
-    plug = _input_entity(inputs, "printer_power_switch")
+    plug = _option_entity(options, CONF_POWER_SWITCH)
     if plug and _entity_exists(hass, plug):
         leading.append(
             {
@@ -559,7 +504,7 @@ def _printer_view(
     # The second camera is preferred as the picture behind the overview. The printer's own camera
     # is only used when there is none, or the entity does not exist at all. A second camera that is
     # unavailable at the moment is still shown, as that is the picture that was asked for.
-    second_camera = _input_entity(inputs, "printer_camera_2")
+    second_camera = _option_entity(options, CONF_CAMERA_2)
     background = (
         second_camera
         if second_camera and _entity_exists(hass, second_camera)

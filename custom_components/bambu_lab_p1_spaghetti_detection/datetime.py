@@ -30,7 +30,9 @@ class BambuLabP1SpaghettiDetectionDateTimeEntity(DateTimeEntity, RestoreEntity):
     def __init__(self, entity_description):
         self.entity_description = entity_description
 
-        self.entity_id = "number.bambu_lab_p1_spaghetti_detection_%s" % entity_description.key
+        # The entity ID has the datetime domain. The unique ID keeps its old form, so the entity that
+        # is already registered stays the same.
+        self.entity_id = "datetime.bambu_lab_p1_spaghetti_detection_%s" % entity_description.key
         self._attr_unique_id = "number.bambu_lab_p1_spaghetti_detection_%s" % entity_description.key
         self._attr_native_value = datetime.fromtimestamp(0, timezone.utc)
 

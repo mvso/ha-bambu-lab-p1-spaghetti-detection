@@ -3,7 +3,7 @@
     "step": {
       "init": {
         "title": "Spaghetti-deteksjon",
-        "description": "La integrasjonen gjøre deteksjonen selv, uten blueprint. Mens skriveren printer, sendes et bilde fra kameraet til Obico ML-serveren med noen sekunders mellomrom. En feil rapporteres som hendelsen `bambu_lab_p1_spaghetti_detection_failure_detected`, som en automasjon kan bruke til å sende varsel. Slå av automasjonen som er laget fra blueprinten før du slår dette på, ellers kjører begge.",
+        "description": "La integrasjonen gjøre deteksjonen selv. Mens skriveren printer, sendes et bilde fra kameraet til Obico ML-serveren med noen sekunders mellomrom. Når en feil oppdages, sendes et varsel, og printeren kan pauses eller stoppes. Feilen rapporteres også som hendelsen `bambu_lab_p1_spaghetti_detection_failure_detected`. En automasjon laget fra den gamle blueprinten må slås av, ellers kjører begge.",
         "data": {
           "enabled": "Kjør deteksjonen",
           "obico_host": "Adresse til Obico ML-serveren",
@@ -15,7 +15,14 @@
           "stage_sensor": "Sensor for gjeldende steg",
           "chamber_light": "Kammerlys",
           "auto_turn_on_light": "Slå på kammerlyset automatisk",
-          "detection_frequency": "Hvor ofte"
+          "detection_frequency": "Hvor ofte",
+          "notification_settings": "Varsling",
+          "notification_service": "Varseltjeneste",
+          "failure_action": "Ved feil",
+          "printer_pause_button": "Pauseknapp",
+          "printer_resume_button": "Fortsett-knapp",
+          "printer_stop_button": "Stoppknapp",
+          "printer_power_switch": "Strømbryter for printeren"
         },
         "data_description": {
           "obico_host": "For eksempel http://192.168.1.50:3333",
@@ -26,7 +33,14 @@
           "print_status_sensor": "Sensoren «Print status» for printeren. Deteksjonen kjører mens den er «running».",
           "stage_sensor": "Sensoren «Current stage» for printeren. En ny utskrift starter når den blir «printing».",
           "chamber_light": "Valgfritt. Lyset slås på før hvert bilde hvis det er av.",
-          "detection_frequency": "To kameraer gir dobbelt så mange bilder til ML-serveren, så vurder lengre tid."
+          "detection_frequency": "To kameraer gir dobbelt så mange bilder til ML-serveren, så vurder lengre tid.",
+          "notification_settings": "Kritisk får telefonen til å lage alarm selv når den er på lydløs. Ingen sender ikke varsel.",
+          "notification_service": "For eksempel notify.mobile_app_<telefonen_din>. notify.notify når alle mobile enheter.",
+          "failure_action": "Bare varsel sender bare varselet. Pause og Stopp trenger tilsvarende knapp under.",
+          "printer_pause_button": "Pauseknappen til printeren. Printere med nyere fastvare uten Developer LAN Mode har ingen knapper, la da alle tre stå tomme.",
+          "printer_resume_button": "Valgfri. Legger en «Resume Printing»-knapp i varselet.",
+          "printer_stop_button": "Valgfri. Legger en «Stop Printing»-knapp i varselet.",
+          "printer_power_switch": "Valgfri. Stikkontakten som gir strøm til printeren. Den vises med historikk på printerdashbordet."
         }
       }
     },
@@ -35,7 +49,9 @@
       "invalid_url": "Skriv en adresse som starter med http:// eller https://.",
       "cannot_connect": "Fikk ikke kontakt med Obico ML-serveren. Sjekk adressen og at add-on-en eller containeren kjører.",
       "invalid_auth": "ML-serveren avviste hemmeligheten. Den må være lik den i add-on-en.",
-      "no_secret": "ML-serveren har ingen egen hemmelighet og avviser alt. Sett en i add-on-en eller med ML_API_TOKEN."
+      "no_secret": "ML-serveren har ingen egen hemmelighet og avviser alt. Sett en i add-on-en eller med ML_API_TOKEN.",
+      "notify_service_not_found": "Denne varseltjenesten finnes ikke. Sjekk navnet, for eksempel notify.mobile_app_<telefonen_din>.",
+      "button_needed": "Velg knappen feilhandlingen trenger, eller velg Bare varsel."
     }
   },
   "selector": {
@@ -46,6 +62,20 @@
         "10": "Hvert 10. sekund",
         "30": "Hvert 30. sekund",
         "59": "Hvert 60. sekund"
+      }
+    },
+    "notification_settings": {
+      "options": {
+        "standard": "Vanlig",
+        "critical": "Kritisk",
+        "none": "Ingen"
+      }
+    },
+    "failure_action": {
+      "options": {
+        "warn": "Bare varsel",
+        "pause": "Pause utskriften",
+        "stop": "Stopp utskriften"
       }
     }
   },

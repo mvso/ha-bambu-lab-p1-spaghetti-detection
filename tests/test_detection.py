@@ -382,3 +382,167 @@ async def test_no_timer_when_it_is_idle_from_the_start(hass: HomeAssistant, aioc
     assert engine._timer is not None
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert engine._timer is None
+
+
+# -- notifications and controlling the printer ------------------------------------------------------
+
+
+def _notification_setup(hass: HomeAssistant) -> tuple[list[ServiceCall], list[ServiceCall]]:
+    """Register a notification service and the button press, and remember the calls."""
+    notifications: list[ServiceCall] = []
+    presses: list[ServiceCall] = []
+
+    async def notify(call: ServiceCall) -> None:
+        notifications.append(call)
+
+    async def press(call: ServiceCall) -> None:
+        presses.append(call)
+
+    hass.services.async_register("notify", "mobile_app_phone", notify)
+    hass.services.async_register("button", "press", press)
+    return notifications, presses
+
+
+async def _failure(hass: HomeAssistant, freezer, **options) -> None:
+    """Run a round that ends in a failure."""
+    entry = await _setup(hass, notification_service="notify.mobile_app_phone", **options)
+    numbers = get_runtime(hass, entry.entry_id).numbers
+    numbers["current_frame_number"]._attr_native_value = 40
+    numbers["lifetime_frame_number"]._attr_native_value = 40
+    numbers["ewm_mean"]._attr_native_value = 5
+    await _tick(hass, freezer)
+
+
+async def test_a_standard_notification_has_the_picture_and_the_buttons(
+    hass: HomeAssistant, aioclient_mock, freezer
+) -> None:
+    notifications, presses = _notification_setup(hass)
+    aioclient_mock.get(ML, json=_detections(0.9))
+    await _failure(
+        hass, freezer, printer_resume_button="button.resume", printer_stop_button="button.stop"
+    )
+
+    assert len(notifications) == 1
+    data = notifications[0].data
+    assert data["title"] == "Bambu Lab - Spaghetti Detected"
+    assert data["message"].startswith("Confidence: ") and data["message"].endswith("%")
+    assert int(data["message"].removeprefix("Confidence: ").removesuffix("%")) >= 66
+    assert data["data"] == {
+        "image": "/api/camera_proxy/camera.printer?token=a",
+        "actions": [
+            {"action": "BAMBU_LAB_RESUME_PRINTING", "title": "Resume Printing"},
+            {"action": "BAMBU_LAB_STOP_PRINTING", "title": "Stop Printing"},
+        ],
+    }
+    # Only warn is the default, so the printer is left alone.
+    assert not presses
+    assert hass.states.get(STATUS).attributes["last_failure"]["notified"] == "notify.mobile_app_phone"
+
+
+async def test_a_critical_notification_sounds_an_alarm(hass: HomeAssistant, aioclient_mock, freezer) -> None:
+    notifications, _ = _notification_setup(hass)
+    aioclient_mock.get(ML, json=_detections(0.9))
+    await _failure(hass, freezer, notification_settings="critical")
+
+    data = notifications[0].data["data"]
+    assert data["ttl"] == 0
+    assert data["priority"] == "high"
+    assert data["channel"] == "alarm_stream"
+    assert data["push"] == {"sound": {"name": "default", "critical": 1, "volume": 0.75}}
+    # No buttons are set, so there are no buttons in the notification.
+    assert "actions" not in data
+
+
+async def test_no_notification_when_it_is_turned_off(hass: HomeAssistant, aioclient_mock, freezer) -> None:
+    notifications, _ = _notification_setup(hass)
+    events = async_capture_events(hass, EVENT_FAILURE_DETECTED)
+    aioclient_mock.get(ML, json=_detections(0.9))
+    await _failure(hass, freezer, notification_settings="none")
+    assert not notifications
+    # The failure is still reported as an event.
+    assert len(events) == 1
+
+
+@pytest.mark.parametrize(
+    ("action", "pressed"),
+    [("warn", []), ("pause", ["button.pause"]), ("stop", ["button.stop"])],
+)
+async def test_the_printer_is_paused_or_stopped_as_chosen(
+    hass: HomeAssistant, aioclient_mock, freezer, action: str, pressed: list[str]
+) -> None:
+    notifications, presses = _notification_setup(hass)
+    aioclient_mock.get(ML, json=_detections(0.9))
+    await _failure(
+        hass, freezer, failure_action=action, printer_pause_button="button.pause", printer_stop_button="button.stop"
+    )
+    assert [call.data["entity_id"] for call in presses] == pressed
+    # The notification is sent whatever is done to the printer.
+    assert len(notifications) == 1
+    assert hass.states.get(STATUS).attributes["last_failure"].get("action") == (action if pressed else None)
+
+
+async def test_a_failing_button_or_notification_does_not_stop_the_detection(
+    hass: HomeAssistant, aioclient_mock, freezer, caplog
+) -> None:
+    from homeassistant.exceptions import HomeAssistantError
+
+    async def press(call: ServiceCall) -> None:
+        raise HomeAssistantError("The printer does not take commands")
+
+    hass.services.async_register("button", "press", press)
+    # The notification service does not exist.
+    events = async_capture_events(hass, EVENT_FAILURE_DETECTED)
+    aioclient_mock.get(ML, json=_detections(0.9))
+    entry = await _setup(
+        hass, failure_action="pause", printer_pause_button="button.pause", notification_service="notify.gone"
+    )
+    numbers = get_runtime(hass, entry.entry_id).numbers
+    numbers["current_frame_number"]._attr_native_value = 40
+    numbers["lifetime_frame_number"]._attr_native_value = 40
+    numbers["ewm_mean"]._attr_native_value = 5
+    await _tick(hass, freezer)
+
+    assert len(events) == 1
+    failure = hass.states.get(STATUS).attributes["last_failure"]
+    assert "does not take commands" in failure["action_error"]
+    assert "notification_error" in failure
+    # The values were still reset, and the detection carries on.
+    assert _number(hass, "current_frame_number") == 0
+    assert "could not pause the printer" in caplog.text
+    assert "could not send the notification" in caplog.text
+
+
+async def test_the_notification_buttons_press_the_printer_buttons(hass: HomeAssistant, aioclient_mock) -> None:
+    _, presses = _notification_setup(hass)
+    await _setup(
+        hass,
+        printer_pause_button="button.pause",
+        printer_resume_button="button.resume",
+        printer_stop_button="button.stop",
+    )
+    for action in ("BAMBU_LAB_RESUME_PRINTING", "BAMBU_LAB_STOP_PRINTING", "BAMBU_LAB_PAUSE_PRINTING"):
+        hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in presses] == ["button.resume", "button.stop", "button.pause"]
+
+    # Other actions and buttons that are not set do nothing.
+    presses.clear()
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "SOMETHING_ELSE"})
+    hass.bus.async_fire("mobile_app_notification_action", {})
+    await hass.async_block_till_done()
+    assert not presses
+
+
+async def test_notification_buttons_do_nothing_without_the_button_or_when_off(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    _, presses = _notification_setup(hass)
+    await _setup(hass)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "BAMBU_LAB_STOP_PRINTING"})
+    await hass.async_block_till_done()
+    assert not presses
+
+    entry = MockConfigEntry(domain=DOMAIN, title="Other", data={}, options={"enabled": False})
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
