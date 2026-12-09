@@ -296,5 +296,7 @@ the tests. It does not go to the original project.
 [![Support me on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/by_mvso)
 
 **The original project.** The integration, blueprint and add-on this fork started from are the work of Naim Berk Tümer
-([@nberktumer](https://github.com/nberktumer)). You can support that work
-[here](https://www.patreon.com/nberk/shop).
+([@nberktumer](https://github.com/nberktumer)). You can support that work through
+[nberk on Patreon](https://www.patreon.com/nberk/shop).
+
+[![Support the original project on Patreon](https://img.shields.io/badge/Patreon-nberk-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/nberk/shop)
