@@ -5,11 +5,12 @@ integration leverages the power of both the [Bambu Lab Integration](https://gith
 the [Obico](https://www.obico.io) ML server, providing a solution for detecting and handling spaghetti incidents during
 your prints.
 
-> This repository is a security-hardened fork of
-> [nberktumer/ha-bambu-lab-p1-spaghetti-detection](https://github.com/nberktumer/ha-bambu-lab-p1-spaghetti-detection).
-> The installation links below install from this fork.
+> This repository is a fork of
+> [nberktumer/ha-bambu-lab-p1-spaghetti-detection](https://github.com/nberktumer/ha-bambu-lab-p1-spaghetti-detection)
+> with security fixes, a built-in detection that replaces the blueprint, and a generated dashboard. See
+> [What this fork changes](#what-this-fork-changes). The installation links below install from this fork.
 
-If you like this integration and would like to support its original author, you can [buy them a coffee](https://www.patreon.com/nberk/shop).
+How to support this fork and the original project is described under [Support](#support).
 
 ## Features
 
@@ -17,6 +18,48 @@ If you like this integration and would like to support its original author, you 
 - **Critical/Standard Notifications:** Stay informed with customizable notifications.
 - **Warn/Pause/Cancel Print on Failure Detection:** Take proactive measures by automatically warning, pausing or canceling print jobs upon the detection of spaghetti-related failures, preventing wasted material and time.
 - **Third Party Camera Support:** Any camera entity can also be used for detecting failures.
+
+## What this fork changes
+
+The original project is a blueprint, an integration that only forwards pictures to the ML server, and an add-on that runs
+the ML server from a prebuilt image. This fork changes the following. The ML model, Darknet and the support for the
+printers are unchanged, they are Obico's and Bambu Lab's.
+
+**Security fixes**
+- The add-on never passed its secret on to the ML server, so the server accepted every request. The secret is now
+  enforced. A missing secret, or the old public default `obico_api_secret`, makes the server refuse all requests instead
+  of accepting everyone.
+- Secrets are compared in constant time. The server only fetches `http` and `https` pictures of at most 20 MB, and runs
+  as an unprivileged user.
+- The add-on and the standalone container are built from this repository. Darknet is compiled from a pinned commit and
+  the model weights are checked against committed SHA-256 sums, instead of using unpinned prebuilt images.
+- Flask, requests and gunicorn are updated, and the unused ipdb, redis and newrelic are removed.
+- The GitHub workflows run with read-only permissions.
+
+**The detection is built into the integration** (version 2.0.0, replaces the blueprint)
+- It is set up under **Configure** on the integration. The address and secret of the ML server are tested when you save,
+  and a wrong IP address or secret is pointed out right away.
+- Notifications (standard or critical, with the picture and buttons), pausing or stopping the printer, and a second
+  camera are settings, not parts of a blueprint. A camera that fails is skipped while the other works.
+- It only runs while a print is running, and nothing wakes up while the printer is idle.
+- A status sensor says what the detection is doing and why when it is not working.
+- The values are remembered over a restart of Home Assistant. The calculation is the blueprint's, and a test compares
+  it with the values the blueprint gave.
+
+**A generated dashboard**
+- A dashboard in the sidebar with the camera, print progress, temperatures, the AMS and filament, and the detection,
+  found from the entities your printer has. The action *Generate printer dashboard* gives an editable copy.
+
+**Other fixes**
+- The entity ID of the last notify time entity had the wrong domain, which Home Assistant 2027.5 would stop accepting.
+- The `predict` action encodes the picture address properly, has a timeout and tells you when the secret is rejected.
+
+**Tests**
+- A test suite in `tests/` runs against Home Assistant core. It covers the scoring, the settings, the detection, the
+  dashboard and finding an old blueprint automation.
+
+Breaking changes and how to move over are in [release_notes.md](release_notes.md) and *Moving from the blueprint*
+below.
 
 ## Supported Printers
 | Device          | Compatibility | 
@@ -238,12 +281,20 @@ action above still gives you the dashboard.
 
 ## Credits
 
+- **Naim Berk Tümer ([@nberktumer](https://github.com/nberktumer))**: the original integration, blueprint and add-on
+  that this fork started from: https://github.com/nberktumer/ha-bambu-lab-p1-spaghetti-detection
 - **Greg Hesp ([@greghesp](https://github.com/greghesp))**: https://github.com/greghesp/ha-bambulab
 - **Obico ([@TheSpaghettiDetective](https://github.com/TheSpaghettiDetective))**: https://github.com/TheSpaghettiDetective/obico-server
 
 
 ## Support
 
-If you find this project useful, you can support it on Ko-fi:
+**This fork.** If you find the work in this fork useful, you can support it on Ko-fi. This supports the changes listed
+under [What this fork changes](#what-this-fork-changes): the security fixes, the built-in detection, the dashboard and
+the tests. It does not go to the original project.
 
 [![Support me on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/by_mvso)
+
+**The original project.** The integration, blueprint and add-on this fork started from are the work of Naim Berk Tümer
+([@nberktumer](https://github.com/nberktumer)). You can support that work through
+[nberk on Patreon](https://www.patreon.com/nberk/shop).
