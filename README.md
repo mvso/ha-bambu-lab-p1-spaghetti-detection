@@ -240,3 +240,10 @@ action above still gives you the dashboard.
 
 - **Greg Hesp ([@greghesp](https://github.com/greghesp))**: https://github.com/greghesp/ha-bambulab
 - **Obico ([@TheSpaghettiDetective](https://github.com/TheSpaghettiDetective))**: https://github.com/TheSpaghettiDetective/obico-server
+
+
+## Support
+
+If you find this project useful, you can support it on Ko-fi:
+
+[![Support me on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/by_mvso)
